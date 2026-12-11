@@ -1,6 +1,8 @@
 from pathlib import Path
 from typing import Literal
 
+import re
+
 from pydantic import BaseModel, ConfigDict, field_validator, Field
 
 
@@ -109,3 +111,54 @@ class UploadedObjectInfo(BaseModel):
     object_name: str
     sha256: str
     etag: str
+
+
+class CommandResult(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    command: str
+    returncode: int
+    stdout: str
+    stderr: str
+
+
+class PrerequisitesReport(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    docker_ready: bool
+    minikube_ready: bool
+    minikube_started: bool
+
+
+class DockerBuildInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    project_path: Path
+    dockerfile_path: str = "Dockerfile"
+    image_tag: str
+
+    @field_validator("image_tag")
+    @classmethod
+    def image_tag_must_be_local_and_valid(cls, value: str) -> str:
+        if not re.fullmatch(
+            r"[a-z0-9]+(?:[._/-][a-z0-9]+)*(?::[a-z0-9][a-z0-9._-]*)?",
+            value,
+        ):
+            raise ValueError("Le nom d'image local est invalide.")
+        return value
+
+
+class LoadImageInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    image_tag: str
+
+    @field_validator("image_tag")
+    @classmethod
+    def image_tag_must_be_local_and_valid(cls, value: str) -> str:
+        if not re.fullmatch(
+            r"[a-z0-9]+(?:[._/-][a-z0-9]+)*(?::[a-z0-9][a-z0-9._-]*)?",
+            value,
+        ):
+            raise ValueError("Le nom d'image local est invalide.")
+        return value
