@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from pydantic import BaseModel, ConfigDict, field_validator
+from pydantic import BaseModel, ConfigDict, field_validator, Field
 
 
 class ExtractProjectInput(BaseModel):
@@ -25,3 +25,51 @@ class ExtractProjectInput(BaseModel):
             raise ValueError("Le chemin fourni ne désigne pas un fichier.")
 
         return path.resolve()
+
+
+class AnalyzeProjectInput(BaseModel):
+    """Entrée validée pour l'analyse d'un projet déjà extrait."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    project_path: Path
+
+    @field_validator("project_path")
+    @classmethod
+    def project_directory_must_exist(cls, value: Path) -> Path:
+        path = value.expanduser()
+
+        if not path.exists():
+            raise ValueError("Le dossier du projet n'existe pas.")
+
+        if not path.is_dir():
+            raise ValueError("Le chemin fourni ne désigne pas un dossier.")
+
+        return path.resolve()
+
+
+class ApplicationInfo(BaseModel):
+    """Informations statiques détectées pour une application."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str
+    entrypoint: str
+    framework: str
+    port: int | None = None
+    requirements_file: str | None = None
+    dependencies: list[str] = Field(default_factory=list)
+
+
+class ProjectAnalysis(BaseModel):
+    """Résumé de l'analyse statique d'un projet."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    applications: list[ApplicationInfo] = Field(default_factory=list)
+    training_scripts: list[str] = Field(default_factory=list)
+    data_files: list[str] = Field(default_factory=list)
+    model_files: list[str] = Field(default_factory=list)
+    requirements_files: list[str] = Field(default_factory=list)
+    dependencies: list[str] = Field(default_factory=list)
+    frameworks: list[str] = Field(default_factory=list)
