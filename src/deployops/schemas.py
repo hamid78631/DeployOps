@@ -162,3 +162,78 @@ class LoadImageInput(BaseModel):
         ):
             raise ValueError("Le nom d'image local est invalide.")
         return value
+
+
+KUBERNETES_NAME_PATTERN = r"^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$"
+
+
+class ManifestInput(BaseModel):
+    """Chemin vers un manifeste Kubernetes."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    manifest_path: Path
+
+    @field_validator("manifest_path")
+    @classmethod
+    def manifest_must_exist(cls, value: Path) -> Path:
+        path = value.expanduser()
+
+        if not path.exists() or not path.is_file():
+            raise ValueError("Le manifeste n'existe pas ou n'est pas un fichier.")
+
+        if path.suffix.lower() not in {".yaml", ".yml"}:
+            raise ValueError("Le manifeste doit être un fichier YAML.")
+
+        return path.resolve()
+
+
+class ResourceQueryInput(BaseModel):
+    """Entrée pour get et describe."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    resource: Literal[
+        "deployments",
+        "services",
+        "pods",
+        "jobs",
+        "replicasets",
+        "events",
+    ]
+    name: str | None = Field(
+        default=None,
+        pattern=KUBERNETES_NAME_PATTERN,
+    )
+
+
+class PodLogsInput(BaseModel):
+    """Entrée pour lire les logs d'un Pod."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    pod_name: str = Field(pattern=KUBERNETES_NAME_PATTERN)
+    container: str | None = Field(
+        default=None,
+        pattern=KUBERNETES_NAME_PATTERN,
+    )
+    tail_lines: int = Field(default=100, ge=1, le=1000)
+
+
+class RolloutStatusInput(BaseModel):
+    """Entrée pour suivre le déploiement d'une application."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    deployment_name: str = Field(pattern=KUBERNETES_NAME_PATTERN)
+    timeout_seconds: int = Field(default=120, ge=1, le=600)
+
+
+class ApplyAuthorization(BaseModel):
+    """Autorisation interne, produite par le graphe après validation humaine."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    manifest_sha256: str
+    dry_run_passed: bool
+    approved_by_human: bool
