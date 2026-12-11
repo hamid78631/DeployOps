@@ -1,4 +1,5 @@
 from pathlib import Path
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, field_validator, Field
 
@@ -73,3 +74,38 @@ class ProjectAnalysis(BaseModel):
     requirements_files: list[str] = Field(default_factory=list)
     dependencies: list[str] = Field(default_factory=list)
     frameworks: list[str] = Field(default_factory=list)
+
+
+class UploadToMinioInput(BaseModel):
+    """Paramètres validés pour envoyer des fichiers vers MinIO."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    project_path: Path
+    bucket: Literal["datasets", "models"]
+    files: list[str] = Field(min_length=1, max_length=2000)
+
+    @field_validator("project_path")
+    @classmethod
+    def project_directory_must_exist(cls, value: Path) -> Path:
+        path = value.expanduser()
+
+        if not path.exists():
+            raise ValueError("Le dossier du projet n'existe pas.")
+
+        if not path.is_dir():
+            raise ValueError("Le chemin fourni ne désigne pas un dossier.")
+
+        return path.resolve()
+
+
+class UploadedObjectInfo(BaseModel):
+    """Résumé d'un fichier envoyé dans MinIO."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    source_file: str
+    bucket: str
+    object_name: str
+    sha256: str
+    etag: str
