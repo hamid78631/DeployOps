@@ -3,6 +3,8 @@ from __future__ import annotations
 import subprocess
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
+from deployops.tools.audit_log import audited_tool
+
 from deployops.schemas import (
     CommandResult,
     DockerBuildInput,
@@ -88,7 +90,7 @@ def _minikube_is_ready(status_text: str) -> bool:
         for component in ("host", "kubelet", "apiserver")
     )
 
-
+@audited_tool
 def check_prerequisites() -> PrerequisitesReport:
     """Vérifie Docker et Minikube, et démarre Minikube si nécessaire."""
 
@@ -125,6 +127,7 @@ def check_prerequisites() -> PrerequisitesReport:
     )
 
 
+@audited_tool
 def docker_build(request: DockerBuildInput) -> CommandResult:
     """Construit une image depuis un Dockerfile du projet."""
 
@@ -153,6 +156,7 @@ def docker_build(request: DockerBuildInput) -> CommandResult:
     return result
 
 
+@audited_tool
 def load_image(request: LoadImageInput) -> CommandResult:
     """Charge dans Minikube une image construite."""
 

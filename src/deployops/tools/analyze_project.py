@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 import re
 from pathlib import Path
+from deployops.tools.audit_log import audited_tool
 
 from deployops.schemas import (
     AnalyzeProjectInput,
@@ -220,7 +221,7 @@ def _select_requirements_file(
 
     return None
 
-
+@audited_tool
 def analyze_project(request: AnalyzeProjectInput) -> ProjectAnalysis:
     """Analyse la structure et les fichiers d'un projet sans exécuter son code."""
 
