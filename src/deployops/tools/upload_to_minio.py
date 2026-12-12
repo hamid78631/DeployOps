@@ -6,6 +6,8 @@ import os
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
+from deployops.tools.audit_log import audited_tool
+
 from dotenv import load_dotenv
 from minio import Minio
 
@@ -85,6 +87,7 @@ def _get_minio_client() -> Minio:
     )
 
 
+@audited_tool
 def upload_to_minio(
     request: UploadToMinioInput,
 ) -> list[UploadedObjectInfo]:

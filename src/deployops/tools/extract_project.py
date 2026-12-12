@@ -6,6 +6,8 @@ import tempfile
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from zipfile import BadZipFile, ZipFile
 
+from deployops.tools.audit_log import audited_tool
+
 from deployops.schemas import ExtractProjectInput
 
 
@@ -71,6 +73,7 @@ def _reject_special_file(info) -> None:
         )
 
 
+@audited_tool
 def extract_project(request: ExtractProjectInput) -> Path:
     """Extrait un ZIP vérifié dans un nouveau dossier de travail isolé.
 

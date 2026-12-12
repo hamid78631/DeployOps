@@ -6,6 +6,8 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
+from deployops.tools.audit_log import audited_tool
+
 import yaml
 
 from deployops.schemas import (
@@ -110,6 +112,7 @@ def _run_kubectl(args: list[str], timeout: int = 60) -> CommandResult:
     )
 
 
+@audited_tool
 def kubectl_dry_run(request: ManifestInput) -> CommandResult:
     """Demande au serveur Kubernetes de valider sans appliquer."""
 
@@ -131,6 +134,7 @@ def kubectl_dry_run(request: ManifestInput) -> CommandResult:
     )
 
 
+@audited_tool
 def kubectl_apply(
     request: ManifestInput,
     authorization: ApplyAuthorization,
@@ -171,6 +175,7 @@ def kubectl_apply(
     )
 
 
+@audited_tool
 def kubectl_get(request: ResourceQueryInput) -> CommandResult:
     """Consulte les ressources autorisées dans deployops-target."""
 
@@ -186,6 +191,7 @@ def kubectl_get(request: ResourceQueryInput) -> CommandResult:
     return _run_kubectl(args)
 
 
+@audited_tool
 def kubectl_describe(request: ResourceQueryInput) -> CommandResult:
     """Affiche la description détaillée d'une ressource autorisée."""
 
@@ -206,6 +212,7 @@ def kubectl_describe(request: ResourceQueryInput) -> CommandResult:
     )
 
 
+@audited_tool
 def kubectl_logs(request: PodLogsInput) -> CommandResult:
     """Lit les dernières lignes de logs d'un Pod autorisé."""
 
@@ -227,6 +234,7 @@ def kubectl_logs(request: PodLogsInput) -> CommandResult:
     return _run_kubectl(args)
 
 
+@audited_tool
 def kubectl_rollout_status(request: RolloutStatusInput) -> CommandResult:
     """Suit l'état du déploiement d'un Deployment."""
 
