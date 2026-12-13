@@ -1,0 +1,29 @@
+name: deployops-churn
+on:
+  push:
+  pull_request:
+jobs:
+  validate-and-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install project and test dependencies
+        run: python -m pip install -r requirements-train.txt -r requirements-api.txt pytest pyyaml
+      - name: Run unit tests
+        run: pytest -q
+      - name: Validate Kubernetes YAML structure
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import yaml
+          for path in Path('k8s').glob('*.yaml'):
+              docs = list(yaml.safe_load_all(path.read_text()))
+              assert len(docs) == 1 and docs[0]['metadata']['namespace'] == 'deployops-target', path
+          PY
+      - name: Build training image
+        run: docker build -f Dockerfile.train -t deployops/training:ci .
+      - name: Build API image
+        run: docker build -f Dockerfile.app -t deployops/app:ci .

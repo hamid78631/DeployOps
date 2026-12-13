@@ -295,9 +295,8 @@ Kubernetes lui-même : même si l'agent « veut » supprimer un nœud, le cluste
 **Fait.**
 - [x] **Deux namespaces** : `deployops-target` (où l'agent déploie) et `deployops-system`
   (MinIO, secrets ; l'agent n'y a aucun droit).
-- [x] **RBAC** : ServiceAccount `deployops-agent`, Role limité à `deployops-target`
-  (Deployments, Services, ConfigMaps, Secrets ; lecture des Pods, logs, events, ReplicaSets ;
-  **aucun `delete`**), RoleBinding.
+- [x] **RBAC** : Role appliqué dans `deployops-target`, avec Jobs/PVC, aucun `delete`
+  et aucun accès aux Secrets ; `kubectl auth can-i` pour Jobs/PVC retourne `yes`.
 - [x] **10 tests `kubectl auth can-i`** validés (dont : pas de suppression, pas d'accès à
   `default` ni à `deployops-system`, pas d'escalade de privilèges).
 - [x] **MinIO** dans `deployops-system` : PVC 1 Go, Deployment sécurisé (non-root, sondes,
@@ -305,13 +304,12 @@ Kubernetes lui-même : même si l'agent « veut » supprimer un nœud, le cluste
   Image : `pgsty/minio` (les images officielles ne sont plus distribuées publiquement).
 
 **À compléter (nouvelle vision).**
-- [ ] **RBAC** : ajouter la création et la lecture des **Jobs** (groupe `batch`) pour
-  l'entraînement, et des **PersistentVolumeClaims** pour stocker le modèle entraîné.
-  Refaire les tests `can-i` correspondants.
-- [ ] **MinIO** : créer les buckets **`datasets`** et **`models`** en plus de `audit`.
-- [ ] **Images dans Minikube** : valider la méthode pour qu'une image construite par l'agent
-  soit visible par le cluster (`minikube image load`, ou construction dans le Docker de Minikube).
-- [ ] **Tests de sécurité automatisés** (pytest) pour remplacer les tests à la main.
+- [x] **RBAC** : application du Role ajusté et vérification des droits Jobs/PVC du ServiceAccount.
+- [x] **MinIO** : buckets `audit`, `datasets` et `models` présents dans `deployops-system`.
+- [x] **Images dans Minikube** : les deux images construites localement ont été chargées avec
+  `minikube image load` et utilisées par le Job et le Deployment.
+- [x] **Tests de sécurité automatisés** (pytest) couvrent le RBAC local : scope namespace,
+  Jobs/PVC, absence de `delete` et absence d'accès aux Secrets.
 
 **Livrables.** Le dossier `k8s/` (namespaces, RBAC, MinIO) et les tests de sécurité.
 
@@ -377,7 +375,7 @@ hors liste blanche, un autre namespace ou un zip piégé est **refusé**.
 ```
 
 **Étapes.**
-1. Connexion à Groq (clé lue depuis `.env`, modèle `llama-3.3-70b-versatile`).
+1. Connexion à Groq (clé lue depuis `.env`, modèle `openai/gpt-oss-20b`).
 2. Schémas **Pydantic** : la demande (applications, réplicas, exposition, ressources),
    l'analyse du projet, les fichiers générés, le diagnostic. Le LLM doit répondre dans ce
    format, sinon on rejette.
@@ -400,6 +398,22 @@ hors liste blanche, un autre namespace ou un zip piégé est **refusé**.
 (entraînement + API), accepte une demande de modification, et corrige au moins deux
 variantes cassées.
 
+**Suivi d'avancement local (13/12/2026).**
+- [x] Projet d'entrée churn Telco disponible dans `target-app/churn-project/` : données, entraînement, API, exemple de requête et archive ZIP.
+- [x] Entraînement local vérifié : 5 634 lignes train, 1 409 test, accuracy 0,8055 et ROC AUC 0,8419 ; `/health` et `/predict` vérifiés.
+- [x] Modèle Groq choisi : `openai/gpt-oss-20b` (clé conservée dans `.env`, jamais dans Git).
+- [x] Test CLI de demande de modification déclaré terminé par Youssef ; le test automatisé de transmission est présent.
+- [x] Boucle de modification, conservation des fichiers, limite des modifications humaines et nouveau dry-run couverts par le graphe.
+- [x] Revue et correction du bundle `target-app/deployops-release/` : images, données, Dockerfiles, sécurité, ressources K8s, README et workflow CI.
+- [x] Tests automatisés DeployOps : 76 réussis ; tests dédiés churn : 2 réussis.
+- [x] Dry-run serveur réussi sur les 4 manifests du bundle release. Le CLI a aussi généré des fichiers, mais le contrôle local a détecté des défauts (module `features` absent des images, modèle copié au build, chemins de tests CI inexistants) ; un garde-fou les bloque maintenant avant approbation.
+- [x] Validation humaine déléguée à l'assistant par Youssef ; bundle `deployops-release` et RBAC relus avant déploiement.
+- [x] Build des deux images, chargement Minikube, application RBAC/PVC/Job/Deployment/Service ; Job terminé (accuracy 0,8055, ROC AUC 0,8419), rollout API réussi.
+- [x] Vérification réelle de `GET /health` et `POST /predict` (churn=true, probabilité 0,6128) ; buckets MinIO et objets d'audit/dataset présents.
+- [x] Minikube a été restauré après deux interruptions via `wsl --shutdown`, redémarrage Docker Desktop et `minikube start`. Un ancien Pod d'entraînement reste en `Unknown` après le redémarrage ; conservé sans suppression.
+- [ ] Finaliser le parcours CLI LangGraph : la génération Groq rencontrée a été bloquée par les nouveaux contrôles qualité ; corriger la sortie générée et refaire le parcours jusqu'au rapport final.
+- [x] Deux variantes testées dans `deployops-target` : image absente (`ImagePullBackOff`/`ErrImageNeverPull`) et readiness 404 (`ReadinessProbeFailed`), diagnostiquées puis rétablies avec le manifeste sain.
+- [x] Confirmer le modèle sur PVC par la prédiction API et les entrées d'audit MinIO.
 ---
 
 ### Phase 5 — L'interface de pilotage (Streamlit)

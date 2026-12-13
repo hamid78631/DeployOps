@@ -30,6 +30,11 @@ def test_create_chat_model_uses_free_model_by_default(monkeypatch):
         model="openai/gpt-oss-20b",
         api_key="test-key",
         temperature=0,
+        model_kwargs={
+            "max_completion_tokens": 4096,
+            "include_reasoning": False,
+        },
+        reasoning_effort="low",
         max_retries=2,
         timeout=60,
     )
