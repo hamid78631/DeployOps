@@ -149,6 +149,118 @@ HEALTHCHECK CMD python -c "pass"
     assert any("incorporer un modèle absent" in issue for issue in issues)
 
 
+def test_generated_artifacts_are_split_and_hardened():
+    from deployops.agent.graph import _normalize_generated_artifacts
+
+    combined = GeneratedArtifacts(
+        files=[
+            GeneratedArtifact(
+                relative_path="k8s/app.yaml",
+                content="""apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: app
+spec:
+  template:
+    spec:
+      containers:
+      - name: app
+        image: deployops/app:latest
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: app
+spec: {}
+""",
+            ),
+            GeneratedArtifact(
+                relative_path="k8s/training.yaml",
+                content="""apiVersion: batch/v1
+kind: Job
+metadata:
+  name: model-training
+spec:
+  template:
+    spec:
+      containers:
+      - name: trainer
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: model-artifacts
+spec: {}
+""",
+            ),
+            GeneratedArtifact(
+                relative_path=".dockerignore",
+                content="__pycache__/\n*.csv\ndata/\n*.txt\nrequirements*.txt\n",
+            ),
+        ]
+    )
+
+    result = _normalize_generated_artifacts(combined)
+    files = {item.relative_path: item.content for item in result.files}
+
+    assert set(files) == {
+        "k8s/app-deployment.yaml",
+        "k8s/app-service.yaml",
+        "k8s/job-training.yaml",
+        "k8s/model-pvc.yaml",
+        ".dockerignore",
+    }
+    assert "runAsNonRoot: true" in files["k8s/app-deployment.yaml"]
+    assert "runAsUser: 10001" in files["k8s/app-deployment.yaml"]
+    assert "runAsGroup: 10001" in files["k8s/app-deployment.yaml"]
+    assert "allowPrivilegeEscalation: false" in files["k8s/app-deployment.yaml"]
+    assert "readOnlyRootFilesystem: true" in files["k8s/app-deployment.yaml"]
+    assert "readinessProbe:" in files["k8s/app-deployment.yaml"]
+    assert "livenessProbe:" in files["k8s/app-deployment.yaml"]
+    assert "imagePullPolicy: Never" in files["k8s/app-deployment.yaml"]
+    assert "runAsNonRoot: true" in files["k8s/job-training.yaml"]
+    assert "requests:" in files["k8s/job-training.yaml"]
+    assert "limits:" in files["k8s/job-training.yaml"]
+    assert "*.csv" not in files[".dockerignore"]
+    assert "data/" not in files[".dockerignore"]
+    assert "*.txt" not in files[".dockerignore"]
+    assert "requirements*.txt" not in files[".dockerignore"]
+
+
+def test_generated_dockerfiles_copy_imported_local_modules(tmp_path):
+    from deployops.agent.graph import _normalize_generated_artifacts
+
+    (tmp_path / "app.py").write_text("from features import FEATURES\n")
+    (tmp_path / "train.py").write_text("from features import FEATURES\n")
+    (tmp_path / "features.py").write_text("FEATURES = []\n")
+    (tmp_path / "data").mkdir()
+    (tmp_path / "data" / "train.csv").write_text("x\n1\n")
+    artifacts = GeneratedArtifacts(
+        files=[
+            GeneratedArtifact(
+                relative_path="Dockerfile.app",
+                content="FROM python:3.12-slim AS build\nFROM python:3.12-slim\nCOPY app.py /app/app.py\nCOPY model.joblib /app/artifacts/model.joblib\nUSER app\n",
+            ),
+            GeneratedArtifact(
+                relative_path="Dockerfile.train",
+                content="FROM python:3.11-slim-bullseye AS build\nFROM python:3.11-slim-bullseye\nCOPY --from=build /usr/local/lib/python3.11/site-packages /usr/local/lib/python3.11/site-packages\nCOPY train.py /app/train.py\nUSER app\n",
+            ),
+        ]
+    )
+
+    result = _normalize_generated_artifacts(artifacts, tmp_path)
+    files = {item.relative_path: item.content for item in result.files}
+
+    assert "COPY features.py /app/features.py" in files["Dockerfile.app"]
+    assert "model.joblib" not in files["Dockerfile.app"]
+    assert "COPY features.py /app/features.py" in files["Dockerfile.train"]
+    assert "COPY data /app/data" in files["Dockerfile.train"]
+    assert files["Dockerfile.train"].count(
+        "FROM python:3.12.8-slim-bookworm"
+    ) == 2
+    assert "python3.12/site-packages" in files["Dockerfile.train"]
+
+
 def make_test_graph(
     tmp_path,
     monkeypatch,
@@ -341,7 +453,7 @@ def test_three_human_modifications_each_get_a_generation_attempt(
         assert "final_report" not in result
 
 
-def test_graph_blocks_service_without_deployment(
+def test_graph_generates_missing_deployment(
     tmp_path,
     monkeypatch,
 ):
@@ -354,12 +466,15 @@ def test_graph_blocks_service_without_deployment(
 
     result = agent.invoke(initial_state, config)
 
-    assert result["dry_run_passed"] is False
-    assert "Deployment nommé api" in result["dry_run_output"]
-    assert result["__interrupt__"][0].value["dry_run_passed"] is False
+    assert result["dry_run_passed"] is True
+    assert result["__interrupt__"][0].value["dry_run_passed"] is True
+    assert any(
+        "kind: Deployment" in artifact.content
+        for artifact in result["artifacts"].files
+    )
 
 
-def test_graph_blocks_multiple_kubernetes_resources_in_one_manifest_file(
+def test_graph_splits_multiple_kubernetes_resources_in_one_manifest_file(
     tmp_path,
     monkeypatch,
 ):
@@ -383,9 +498,11 @@ def test_graph_blocks_multiple_kubernetes_resources_in_one_manifest_file(
 
     result = agent.invoke(initial_state, config)
 
-    assert result["dry_run_passed"] is False
-    assert "plusieurs ressources Kubernetes" in result["dry_run_output"]
-    assert "fichier séparé" in result["dry_run_output"]
+    assert result["dry_run_passed"] is True
+    manifest_paths = {
+        Path(path).name for path in result["manifest_paths"]
+    }
+    assert manifest_paths == {"api-deployment.yaml", "api-service.yaml"}
 
 
 def test_modification_resumes_with_previous_artifacts(

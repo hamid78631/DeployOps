@@ -28,6 +28,7 @@ def test_training_job_is_applied_and_completed_before_api(
     )
 
     events = []
+    job_get_count = 0
 
     def fake_apply(request, authorization):
         name = Path(request.manifest_path).name
@@ -40,11 +41,20 @@ def test_training_job_is_applied_and_completed_before_api(
         )
 
     def fake_get(request):
+        nonlocal job_get_count
         events.append("wait:job")
+        job_get_count += 1
         return CommandResult(
             command="kubectl",
             returncode=0,
-            stdout="NAME COMPLETIONS DURATION AGE\nmodel-training 1/1 3s 4s",
+            stdout=(
+                "NAME STATUS COMPLETIONS DURATION AGE\n"
+                + (
+                    "model-training Active 0/1 1s 1s"
+                    if job_get_count == 1
+                    else "model-training Complete 1/1 3s 4s"
+                )
+            ),
             stderr="",
         )
 
@@ -64,10 +74,53 @@ def test_training_job_is_applied_and_completed_before_api(
     )
 
     assert events == [
+        "wait:job",
         "apply:job.yaml",
         "wait:job",
         "apply:api.yaml",
     ]
+    assert result["apply_succeeded"] is True
+    assert result["training_job_completed"] is True
+
+
+def test_completed_training_job_is_reused_without_reapplying(tmp_path):
+    job_path = tmp_path / "job.yaml"
+    api_path = tmp_path / "api.yaml"
+    job_path.write_text(
+        "apiVersion: batch/v1\nkind: Job\nmetadata:\n  name: model-training\n",
+        encoding="utf-8",
+    )
+    api_path.write_text(
+        "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: api\n",
+        encoding="utf-8",
+    )
+
+    applied = []
+
+    def get_complete_job(request):
+        if request.resource == "jobs":
+            return CommandResult(
+                command="kubectl",
+                returncode=0,
+                stdout="NAME STATUS COMPLETIONS DURATION AGE\nmodel-training Complete 1/1 1m 1h",
+                stderr="",
+            )
+        return CommandResult(command="kubectl", returncode=0, stdout="", stderr="")
+
+    result = apply_manifests_training_first(
+        manifest_paths=[str(job_path), str(api_path)],
+        manifest_digests={str(job_path): "job", str(api_path): "api"},
+        training_required=True,
+        approved_by_human=True,
+        dry_run_passed=True,
+        apply_tool=lambda request, authorization: (
+            applied.append(Path(request.manifest_path).name)
+            or CommandResult(command="kubectl", returncode=0, stdout="ok", stderr="")
+        ),
+        get_tool=get_complete_job,
+    )
+
+    assert applied == ["api.yaml"]
     assert result["apply_succeeded"] is True
     assert result["training_job_completed"] is True
 
