@@ -410,8 +410,9 @@ variantes cassées.
 - [x] Validation humaine déléguée à l'assistant par Youssef ; bundle `deployops-release` et RBAC relus avant déploiement.
 - [x] Build des deux images, chargement Minikube, application RBAC/PVC/Job/Deployment/Service ; Job terminé (accuracy 0,8055, ROC AUC 0,8419), rollout API réussi.
 - [x] Vérification réelle de `GET /health` et `POST /predict` (churn=true, probabilité 0,6128) ; buckets MinIO et objets d'audit/dataset présents.
-- [x] Minikube a été restauré après deux interruptions via `wsl --shutdown`, redémarrage Docker Desktop et `minikube start`. Un ancien Pod d'entraînement reste en `Unknown` après le redémarrage ; conservé sans suppression.
-- [ ] Finaliser le parcours CLI LangGraph : la génération Groq rencontrée a été bloquée par les nouveaux contrôles qualité ; corriger la sortie générée et refaire le parcours jusqu'au rapport final.
+- [x] Minikube a été restauré après deux interruptions via `wsl --shutdown`, redémarrage Docker Desktop et `minikube start` ; le PVC Bound et le Job Complete ont été conservés.
+- [x] Parcours CLI LangGraph finalisé : génération normalisée (fichiers Kubernetes séparés, modules/données requis, sécurité et probes), dry-run serveur réussi, revue humaine confirmée, images locales réutilisées, Job `model-training` terminé réutilisé et rapport final LangGraph `status: success` obtenu.
+- [x] Reprise idempotente validée après redémarrage de Docker/Minikube : `imagePullPolicy: Never`, UID/GID numériques non-root, Deployment `1/1 Ready`, PVC `Bound`, Job `Complete 1/1`.
 - [x] Deux variantes testées dans `deployops-target` : image absente (`ImagePullBackOff`/`ErrImageNeverPull`) et readiness 404 (`ReadinessProbeFailed`), diagnostiquées puis rétablies avec le manifeste sain.
 - [x] Confirmer le modèle sur PVC par la prédiction API et les entrées d'audit MinIO.
 ---

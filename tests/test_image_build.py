@@ -207,6 +207,61 @@ def test_build_and_load_images_includes_training_image_when_requested(
     ]
 
 
+def test_build_and_load_images_reuses_loaded_images_when_requested(
+    tmp_path,
+    monkeypatch,
+):
+    project = tmp_path / "project"
+    generated = project / ".deployops-generated" / "revision-1"
+    generated.mkdir(parents=True)
+    for filename in ("Dockerfile.train", "Dockerfile.api"):
+        (generated / filename).write_text(
+            "FROM python:3.12-slim\n",
+            encoding="utf-8",
+        )
+
+    monkeypatch.setenv("DEPLOYOPS_REUSE_IMAGES", "1")
+    monkeypatch.setattr(image_build, "_image_is_loaded", lambda image_tag: True)
+    monkeypatch.setattr(
+        image_build,
+        "docker_build",
+        lambda request: pytest.fail(
+            "L'image déjà chargée ne doit pas être reconstruite."
+        ),
+    )
+    monkeypatch.setattr(
+        image_build,
+        "load_image",
+        lambda request: pytest.fail(
+            "L'image déjà chargée ne doit pas être rechargée."
+        ),
+    )
+
+    plan = DeploymentPlan(
+        applications=[
+            ApplicationDeploymentPlan(application_name="api", port=8000)
+        ],
+        training_required=True,
+        reason="Reprise du déploiement déjà validé",
+    )
+    artifacts = GeneratedArtifacts(
+        files=[
+            GeneratedArtifact(
+                relative_path="Dockerfile.train",
+                content="FROM python:3.12-slim\n",
+            ),
+            GeneratedArtifact(
+                relative_path="Dockerfile.api",
+                content="FROM python:3.12-slim\n",
+            ),
+        ]
+    )
+
+    tags = image_build.build_and_load_images(project, generated, plan, artifacts)
+
+    assert tags == ["deployops/training:latest", "deployops/api:latest"]
+
+
 def test_build_and_load_images_requires_training_dockerfile(
     tmp_path,
     monkeypatch,
