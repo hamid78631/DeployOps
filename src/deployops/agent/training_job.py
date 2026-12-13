@@ -64,17 +64,23 @@ def _wait_for_job(
 
         for line in last_output.splitlines():
             columns = line.split()
-            if (
-                len(columns) >= 2
-                and columns[0] == job_name
-                and columns[1] == "1/1"
-            ):
+            if columns and columns[0] == job_name and "1/1" in columns:
                 return True, last_output
 
         if time.monotonic() >= deadline:
             return False, f"Délai dépassé pour le Job {job_name}. {last_output}"
 
         time.sleep(poll_seconds)
+
+
+def _job_is_complete(job_name: str, output: str) -> bool:
+    """Reconnaît les formats tabulaires de kubectl get jobs."""
+
+    for line in output.splitlines():
+        columns = line.split()
+        if columns and columns[0] == job_name and "1/1" in columns:
+            return True
+    return False
 
 
 def apply_manifests_training_first(
@@ -130,6 +136,20 @@ def apply_manifests_training_first(
             raise PermissionError(
                 f"Empreinte manquante pour {Path(manifest_path).name}."
             )
+
+        if training_required and kind == "Job":
+            existing_job = get_tool(
+                ResourceQueryInput(resource="jobs", name=name)
+            )
+            if existing_job.returncode == 0 and _job_is_complete(
+                name,
+                existing_job.stdout,
+            ):
+                outputs.append(
+                    f"Job {name} déjà terminé; ressource existante réutilisée."
+                )
+                training_job_completed = True
+                continue
 
         result = apply_tool(
             ManifestInput(manifest_path=Path(manifest_path)),

@@ -1,5 +1,6 @@
 from importlib import import_module
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from pydantic import ValidationError
@@ -12,6 +13,22 @@ from deployops.schemas import (
 
 
 docker_tools = import_module("deployops.tools.docker_tools")
+
+
+def test_command_output_decoding_tolerates_docker_unicode(monkeypatch):
+    captured = {}
+
+    def fake_run(args, **kwargs):
+        captured.update(kwargs)
+        return SimpleNamespace(returncode=0, stdout="ok", stderr="")
+
+    monkeypatch.setattr(docker_tools.subprocess, "run", fake_run)
+
+    result = docker_tools._run_command(["docker", "version"], timeout=5)
+
+    assert result.stdout == "ok"
+    assert captured["encoding"] == "utf-8"
+    assert captured["errors"] == "replace"
 
 
 def make_result(args, returncode=0, stdout="", stderr=""):
