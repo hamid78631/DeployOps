@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import os
+import subprocess
 from pathlib import Path
 
 from deployops.agent.schemas import DeploymentPlan, GeneratedArtifacts
@@ -60,6 +62,31 @@ def _build_and_load(
     load_image(LoadImageInput(image_tag=image_tag))
 
 
+def _image_is_loaded(image_tag: str) -> bool:
+    """Vérifie si l'image taguée existe déjà dans le cache Minikube."""
+
+    try:
+        result = subprocess.run(
+            ["minikube", "image", "ls"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=30,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+    if result.returncode != 0:
+        return False
+
+    return any(
+        line.strip().removeprefix("docker.io/") == image_tag
+        for line in result.stdout.splitlines()
+    )
+
+
 def build_and_load_images(
     project_path: Path,
     generated_directory: Path,
@@ -79,6 +106,18 @@ def build_and_load_images(
         ) from exc
 
     image_tags: list[str] = []
+    reuse_images = (
+        os.getenv("DEPLOYOPS_REUSE_IMAGES", "").lower()
+        in {"1", "true", "yes"}
+    )
+
+    def build_unless_reusing_loaded_image(
+        dockerfile_path: str,
+        image_tag: str,
+    ) -> None:
+        if reuse_images and _image_is_loaded(image_tag):
+            return
+        _build_and_load(project_root, dockerfile_path, image_tag)
 
     if plan.training_required:
         _, training_dockerfile_path = _resolve_dockerfile(
@@ -88,8 +127,7 @@ def build_and_load_images(
             "Dockerfile.train",
         )
         training_tag = "deployops/training:latest"
-        _build_and_load(
-            project_root,
+        build_unless_reusing_loaded_image(
             training_dockerfile_path,
             training_tag,
         )
@@ -104,7 +142,7 @@ def build_and_load_images(
             expected_name,
         )
         image_tag = f"deployops/{application.application_name}:latest"
-        _build_and_load(project_root, dockerfile_path, image_tag)
+        build_unless_reusing_loaded_image(dockerfile_path, image_tag)
         image_tags.append(image_tag)
 
     return image_tags
