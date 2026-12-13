@@ -30,6 +30,11 @@ def create_chat_model() -> ChatGroq:
         model=model_name,
         api_key=api_key,
         temperature=0,
+        model_kwargs={
+            "max_completion_tokens": 4096,
+            "include_reasoning": False,
+        },
+        reasoning_effort="low",
         max_retries=2,
         timeout=60,
     )

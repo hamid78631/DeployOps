@@ -12,8 +12,9 @@ venv/
 .pytest_cache
 
 
-#Données volumineuses
-target-app/*/data/*.csv
+# Modèles entraînés et fichiers générés localement
+target-app/*/artifacts/
+.deployops-generated/
 
 
  #Fichiers générés par l'agent lors des tests
