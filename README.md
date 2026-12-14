@@ -21,8 +21,20 @@ Projet du module *Cloud Computing et Déploiement des Modèles IA* (3ACI).
 
 Prérequis : Python 3.12, [uv](https://docs.astral.sh/uv/), Docker, Minikube, kubectl.
 
-    cp .env.example .env    # puis renseigner GROQ_API_KEY
+    cp .env.example .env    # puis renseigner GROQ_API_KEY et les variables MINIO_*
     uv sync
-    uv run deployops
 
-C
+MinIO doit être joignable depuis le PC (laisser ce terminal ouvert) :
+
+    kubectl port-forward -n deployops-system svc/minio 9000:9000
+
+### Interface web (Streamlit)
+
+    uv run streamlit run src/deployops/ui/app.py
+
+Puis ouvrir http://localhost:8501 : soumission du zip, plan et validation,
+suivi, rapport et journal d'audit.
+
+### Ligne de commande
+
+    uv run deployops target-app/churn-project.zip "Déploie ce modèle avec 2 réplicas"
