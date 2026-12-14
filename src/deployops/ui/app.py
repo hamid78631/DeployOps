@@ -84,18 +84,25 @@ def tab_submit() -> None:
             st.error("La demande doit contenir au moins 3 caractères.")
             return
 
+        archive = None
         try:
             archive = runner.save_upload(uploaded.name, uploaded.getvalue())
             payload = runner.start_payload(archive, request.strip())
             agent, config = runner.new_session()
         except Exception as exc:  # noqa: BLE001
+            if archive is not None:
+                runner.discard_upload(archive)
             st.error(f"Soumission invalide : {exc}")
             return
 
         st.session_state.agent = agent
         st.session_state.config = config
         st.session_state.steps = []
-        _run(payload)
+        try:
+            _run(payload)
+        finally:
+            # Le zip n'est lu qu'à l'extraction : on le supprime ensuite.
+            runner.discard_upload(archive)
         st.rerun()
 
 
@@ -239,7 +246,7 @@ def tab_audit() -> None:
                 }
                 for e in events
             ],
-            use_container_width=True,
+            width="stretch",
         )
         with st.expander("JSON brut"):
             st.code(json.dumps(events, ensure_ascii=False, indent=2))

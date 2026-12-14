@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import tempfile
 from collections.abc import Iterator
 from pathlib import Path
@@ -41,6 +42,20 @@ def save_upload(name: str, data: bytes) -> Path:
     target = folder / safe_name
     target.write_bytes(data)
     return target
+
+
+def discard_upload(archive_path: Path) -> None:
+    """Supprime le dossier temporaire créé par `save_upload`.
+
+    L'agent ne lit le zip qu'à l'étape `extract` : il travaille ensuite sur
+    sa copie extraite. Seuls les dossiers `deployops-ui-*` du répertoire
+    temporaire sont supprimés, jamais un autre chemin.
+    """
+
+    folder = Path(archive_path).resolve().parent
+    temp_root = Path(tempfile.gettempdir()).resolve()
+    if folder.parent == temp_root and folder.name.startswith("deployops-ui-"):
+        shutil.rmtree(folder, ignore_errors=True)
 
 
 def new_session() -> tuple[Any, dict[str, Any]]:

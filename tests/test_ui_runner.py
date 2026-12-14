@@ -54,3 +54,16 @@ def test_start_payload_rejects_non_zip(tmp_path) -> None:
     bad.write_text("x")
     with pytest.raises(Exception):
         runner.start_payload(bad, "déploie")
+
+
+def test_discard_upload_removes_its_temp_folder() -> None:
+    path = runner.save_upload("projet.zip", b"data")
+    runner.discard_upload(path)
+    assert not path.parent.exists()
+
+
+def test_discard_upload_ignores_folders_it_did_not_create(tmp_path) -> None:
+    archive = tmp_path / "projet.zip"
+    archive.write_bytes(b"data")
+    runner.discard_upload(archive)
+    assert archive.exists()
