@@ -181,6 +181,14 @@ def tab_follow() -> None:
 def tab_report() -> None:
     st.subheader("4. Rapport")
 
+    if st.session_state.stage == "review":
+        st.info(
+            "L'agent attend ta décision dans l'onglet Plan : valider, modifier "
+            "ou refuser. Le rapport apparaît quand l'agent a terminé "
+            "(succès, échec après les corrections, ou refus)."
+        )
+        return
+
     if st.session_state.stage != "done":
         st.info("Le rapport sera disponible à la fin du déploiement.")
         return
