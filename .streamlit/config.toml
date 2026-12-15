@@ -1,0 +1,18 @@
+[theme]
+base = "light"
+primaryColor = "#2563EB"
+backgroundColor = "#F3F6FA"
+secondaryBackgroundColor = "#E8EDF5"
+textColor = "#1a1a1a"
+borderColor = "#e5e7eb"
+showWidgetBorder = true
+baseRadius = "10px"
+font = "Nunito, sans-serif"
+codeFont = "'JetBrains Mono', Consolas, monospace"
+
+[client]
+toolbarMode = "minimal"
+showSidebarNavigation = false
+
+[browser]
+gatherUsageStats = false

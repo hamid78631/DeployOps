@@ -296,3 +296,22 @@ def test_rollout_status_uses_deployment_and_timeout(monkeypatch):
             100,
         )
     ]
+
+def test_dry_run_rejects_secret_like_the_rbac(tmp_path, monkeypatch):
+    """Le Role deployops-agent n'a aucun droit sur les Secrets : l'outil les refuse."""
+    workspace, manifest = make_manifest(tmp_path, monkeypatch)
+    manifest.write_text(
+        "apiVersion: v1\n"
+        "kind: Secret\n"
+        "metadata:\n"
+        "  name: api-key\n"
+        "  namespace: deployops-target\n"
+        "stringData:\n"
+        "  key: factice\n",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ValueError, match="Type de ressource interdit"):
+        kubernetes_tools.kubectl_dry_run(
+            ManifestInput(manifest_path=manifest)
+        )

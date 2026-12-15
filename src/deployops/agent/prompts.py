@@ -66,7 +66,9 @@ Si training_required est vrai, génère aussi :
 
 Chaque ressource Kubernetes doit être dans son propre fichier YAML. Le namespace
 est toujours deployops-target. N'inclus aucun secret réel, mot de passe ou donnée
-privée. Référence les secrets par leur nom, sans inventer leur contenu.
+privée. Ne génère jamais de ressource de type Secret : l'agent n'a pas le droit
+d'en créer. Si l'application a besoin d'un secret, référence-le par son nom
+(secretKeyRef), sans inventer son contenu : un humain le créera.
 
 Respecte les 7 règles Docker du cours S02 : image de base slim avec version
 explicitement fixée, dépendances copiées/ installées avant le code pour le cache,
