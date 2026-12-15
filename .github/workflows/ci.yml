@@ -1,0 +1,70 @@
+# CI DeployOps : lancée à chaque Pull Request vers main et à chaque merge.
+# Trois jobs indépendants, exécutés en parallèle sur des machines Ubuntu neuves.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+# Moindre privilège : la CI peut lire le code, rien d'autre.
+permissions:
+  contents: read
+
+# Un nouveau push sur la même PR annule la vérification précédente.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    name: Tests Python (pytest)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: astral-sh/setup-uv@v7
+
+      # --frozen : installe exactement les versions de uv.lock, sans les modifier.
+      - name: Installer les dépendances
+        run: uv sync --frozen
+
+      - name: Lancer les tests
+        run: uv run pytest -q
+
+  manifests:
+    name: Validation des manifestes Kubernetes
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Installer kubeconform
+        run: |
+          curl -sSL https://github.com/yannh/kubeconform/releases/download/v0.8.0/kubeconform-linux-amd64.tar.gz | tar xz kubeconform
+          ./kubeconform -v
+
+      # -strict refuse aussi les champs inconnus (ex. "replica" au lieu de "replicas").
+      - name: Valider le socle et les manifestes de référence
+        run: ./kubeconform -strict -summary k8s/ target-app/deployops-release/k8s/
+
+  security:
+    name: Analyse de sécurité (Trivy)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      # Épinglé sur le commit de la v0.36.0 (release immuable), et non sur un tag :
+      # en mars 2026, les tags de trivy-action ont été détournés (CVE-2026-33634).
+      - name: Secrets, mauvaises configurations et vulnérabilités
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          scanners: vuln,secret,misconfig
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"

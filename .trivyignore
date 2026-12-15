@@ -1,0 +1,10 @@
+# Exceptions Trivy acceptées par l'équipe. Chaque ligne doit être justifiée.
+
+# KSV-0056 (k8s/rbac.yaml) : le Role deployops-agent peut créer et modifier des Services.
+# Risque signalé : rediriger le trafic d'un Service vers un autre pod.
+# Pourquoi on l'accepte : exposer l'application déployée est le rôle même de l'agent
+# (le Service "app" du projet churn). Le risque est limité par :
+#   - un Role (et non un ClusterRole) : uniquement dans le namespace deployops-target ;
+#   - aucun droit "delete", ni sur endpoints, networkpolicies ou ingresses ;
+#   - la validation humaine et le dry-run obligatoires avant tout apply.
+KSV-0056

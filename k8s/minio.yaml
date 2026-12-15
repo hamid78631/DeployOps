@@ -41,10 +41,13 @@ spec:
         runAsUser: 1000
         runAsGroup: 1000
         fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: minio
           image: pgsty/minio:RELEASE.2026-08-04T00-00-00Z
-          args: ["server", "/data", "--console-address", ":9001"]
+          # --certs-dir : dossier inscriptible, car la racine est en lecture seule
+          args: ["server", "/data", "--console-address", ":9001", "--certs-dir", "/certs"]
           envFrom:
             - secretRef:
                 name: minio-credentials
@@ -56,6 +59,11 @@ spec:
           volumeMounts:
             - name: data
               mountPath: /data
+            # Seuls endroits inscriptibles hors /data (vidés à chaque redémarrage)
+            - name: certs
+              mountPath: /certs
+            - name: tmp
+              mountPath: /tmp
           startupProbe:
             httpGet:
               path: /minio/health/live
@@ -86,10 +94,21 @@ spec:
               memory: 512Mi
           securityContext:
             allowPrivilegeEscalation: false
+            # Racine en lecture seule : un attaquant ne peut ni modifier
+            # le binaire ni déposer un exécutable dans le conteneur.
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
       volumes:
         - name: data
           persistentVolumeClaim:
             claimName: minio-data
+        - name: certs
+          emptyDir:
+            sizeLimit: 10Mi
+        - name: tmp
+          emptyDir:
+            sizeLimit: 100Mi
 ---
 # 3. L'adresse stable de MinIO dans le cluster
 apiVersion: v1
