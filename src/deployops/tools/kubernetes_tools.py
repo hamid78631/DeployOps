@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import os
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
@@ -23,11 +24,13 @@ from deployops.tools.extract_project import WORKSPACE_ROOT
 
 NAMESPACE = "deployops-target"
 
+# Aligné sur le Role deployops-agent (k8s/rbac.yaml) : pas de Secret, car
+# l'agent n'a aucun droit dessus. On refuse ici, avant le dry-run, plutôt que
+# de laisser le cluster répondre « Forbidden » au moment de l'apply.
 ALLOWED_MANIFEST_KINDS = {
     "Deployment",
     "Service",
     "ConfigMap",
-    "Secret",
     "Job",
     "PersistentVolumeClaim",
 }
@@ -88,12 +91,33 @@ def _manifest_digest(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def kubectl_command(args: list[str]) -> list[str]:
+    """Construit la commande kubectl avec l'identité de l'agent.
+
+    Si `DEPLOYOPS_KUBECONFIG` est défini, kubectl utilise le kubeconfig du
+    ServiceAccount `deployops-agent` : le RBAC de `k8s/rbac.yaml` s'applique.
+    Sinon, kubectl garde l'identité de la personne qui lance l'agent.
+    """
+
+    kubeconfig = os.getenv("DEPLOYOPS_KUBECONFIG", "").strip()
+    if not kubeconfig:
+        return ["kubectl", *args]
+
+    path = Path(kubeconfig).expanduser().resolve()
+    if not path.is_file():
+        raise RuntimeError(
+            f"DEPLOYOPS_KUBECONFIG désigne un fichier absent : {path}. "
+            "Génère-le avec : uv run python -m deployops.tools.agent_kubeconfig"
+        )
+    return ["kubectl", "--kubeconfig", str(path), *args]
+
+
 def _run_kubectl(args: list[str], timeout: int = 60) -> CommandResult:
     """Lance kubectl avec des arguments internes et un délai maximum."""
 
     try:
         result = subprocess.run(
-            ["kubectl", *args],
+            kubectl_command(args),
             capture_output=True,
             text=True,
             timeout=timeout,
