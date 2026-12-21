@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import subprocess
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
@@ -12,6 +13,20 @@ from deployops.schemas import (
     PrerequisitesReport,
 )
 from deployops.tools.extract_project import WORKSPACE_ROOT
+from deployops.tools.kubernetes_tools import kubectl_command
+
+
+def running_in_container() -> bool:
+    """Indique si l'agent tourne dans son conteneur (Docker Compose, phase 6).
+
+    Dans ce mode, le CLI `docker` du conteneur parle directement au démon
+    Docker de Minikube (`DOCKER_HOST=tcp://192.168.49.2:2376`, TLS) :
+    les images sont construites là où le cluster les lit, sans
+    `minikube image load`. Le binaire `minikube` n'est pas dans l'image :
+    démarrer le cluster reste une action de la machine hôte.
+    """
+
+    return os.getenv("DEPLOYOPS_RUNTIME", "").strip().lower() == "container"
 
 
 def _run_command(args: list[str], timeout: int) -> CommandResult:
@@ -98,6 +113,29 @@ def check_prerequisites() -> PrerequisitesReport:
 
     docker_result = _run_command(["docker", "version"], timeout=30)
 
+    if running_in_container():
+        # Ici `docker version` interroge le démon de Minikube : s'il répond,
+        # le nœud tourne. On vérifie ensuite l'API avec l'identité de l'agent.
+        if docker_result.returncode != 0:
+            raise RuntimeError(
+                "Le Docker de Minikube ne répond pas. Sur la machine hôte : "
+                "minikube start, puis relance l'agent."
+            )
+        api_result = _run_command(
+            kubectl_command(["get", "--raw", "/readyz"]),
+            timeout=30,
+        )
+        if api_result.returncode != 0:
+            raise RuntimeError(
+                "L'API Kubernetes ne répond pas depuis le conteneur : "
+                f"{api_result.stderr.strip()}"
+            )
+        return PrerequisitesReport(
+            docker_ready=True,
+            minikube_ready=True,
+            minikube_started=False,
+        )
+
     if docker_result.returncode != 0:
         raise RuntimeError(
             "Docker ne répond pas. Démarre Docker Desktop puis réessaie."
@@ -164,6 +202,19 @@ def load_image(request: LoadImageInput) -> CommandResult:
 
     if not isinstance(request, LoadImageInput):
         request = LoadImageInput.model_validate(request)
+
+    if running_in_container():
+        # L'image a été construite dans le démon de Minikube : on vérifie
+        # seulement qu'elle y est, au lieu de la copier.
+        result = _run_command(
+            ["docker", "image", "inspect", "--format", "{{.Id}}", request.image_tag],
+            timeout=60,
+        )
+        if result.returncode != 0:
+            raise RuntimeError(
+                f"Image absente du Docker de Minikube : {request.image_tag}"
+            )
+        return result
 
     result = _run_command(
         ["minikube", "image", "load", request.image_tag],

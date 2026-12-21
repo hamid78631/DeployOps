@@ -1,0 +1,41 @@
+# Contexte de build minimal : seuls pyproject.toml, uv.lock, README.md, src/
+# et .streamlit/ sont utiles à l'image.
+
+# Secrets : ne doivent JAMAIS entrer dans une image
+.env
+.env.*
+!.env.example
+kubeconfig*
+*.pem
+*.key
+
+# Git, CI et outils
+.git
+.github
+.gitignore
+.vscode
+.idea
+
+# Python local
+.venv
+venv
+**/__pycache__
+**/*.pyc
+.pytest_cache
+dist
+build
+
+# Hors image : tests, documentation, projets de démonstration, manifestes
+tests
+docs
+target-app
+k8s
+runs
+resume
+.deployops-generated
+*.zip
+
+# Fichiers Docker eux-mêmes
+Dockerfile
+docker-compose.yml
+.dockerignore

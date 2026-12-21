@@ -38,3 +38,13 @@ suivi, rapport et journal d'audit.
 ### Ligne de commande
 
     uv run deployops target-app/churn-project.zip "Déploie ce modèle avec 2 réplicas"
+
+### Agent conteneurisé (Docker Compose, phase 6)
+
+L'agent et son IHM tournent dans une image durcie (non-root, lecture seule),
+reliée au réseau Docker de Minikube. Prérequis et explications : [docs/PHASE6.md](docs/PHASE6.md).
+
+    uv run python -m deployops.tools.agent_kubeconfig   # jeton du ServiceAccount (8 h)
+    docker compose up --build
+
+Puis ouvrir http://localhost:8090.

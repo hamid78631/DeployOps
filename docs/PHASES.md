@@ -435,7 +435,22 @@ variantes cassées.
 ---
 
 ### Phase 6 — Mise en service de l'agent
-**Responsable :** Hamid · **Dépend de :** phases 4 et 5
+**Responsable :** Hamid · **Dépend de :** phases 4 et 5 · **État :** 🟡 code écrit, à valider en réel
+(détails et commandes : [PHASE6.md](PHASE6.md))
+
+- [x] Décision (question 2 de la section 8) : **Docker Compose sur la machine**, le conteneur
+  rejoint le réseau Docker `minikube`.
+- [x] `Dockerfile` multi-stage (uv, kubectl vérifié par SHA-256, CLI docker + buildx), non-root,
+  `HEALTHCHECK`, `.dockerignore` sans secrets.
+- [x] `docker-compose.yml` durci : lecture seule, `cap_drop: ALL`, `no-new-privileges`, limites
+  mémoire/CPU/PID, IHM liée à `127.0.0.1`, secrets montés en lecture seule.
+- [x] Mode conteneur de l'agent (`DEPLOYOPS_RUNTIME=container`) : images construites dans le
+  Docker de Minikube, API jointe par `DEPLOYOPS_KUBE_SERVER`, jamais de `minikube start`
+  depuis le conteneur. Tests unitaires ajoutés.
+- [x] CI : job « Image Docker » (build, validation Compose, Trivy de l'image).
+- [ ] `docker compose up --build` en réel, puis un déploiement complet du projet churn depuis
+  http://localhost:8090.
+- [ ] Rapport Trivy de l'image relu ; failles critiques corrigées.
 
 **Objectif.** L'agent et son IHM doivent être conteneurisés et déployés
 (exigence : « agent conteneurisé et déployé »). **La cible exacte dépend de la question 2

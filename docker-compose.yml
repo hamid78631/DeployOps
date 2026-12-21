@@ -1,0 +1,79 @@
+# Phase 6 : DeployOps Agent (agent + IHM) conteneurisé, lancé sur la machine.
+#
+# Pourquoi Docker Compose et pas un Pod ? L'agent doit vérifier le cluster
+# et y construire des images ; un Pod ne peut pas démarrer le cluster qui le
+# contient (section 8, question 2 de docs/PHASES.md).
+#
+# Comment le conteneur atteint Minikube : il rejoint le réseau Docker
+# « minikube » et parle directement au nœud (192.168.49.2) :
+#   - API Kubernetes  : https://192.168.49.2:8443, avec le jeton du
+#     ServiceAccount deployops-agent (RBAC de k8s/rbac.yaml) ;
+#   - démon Docker    : tcp://192.168.49.2:2376 en TLS, pour construire les
+#     images directement dans Minikube (plus besoin de « minikube image load »).
+#
+# Prérequis (sur la machine, voir docs/PHASE6.md) :
+#   minikube start
+#   uv run python -m deployops.tools.agent_kubeconfig      # crée kubeconfig-agent
+#   kubectl port-forward -n deployops-system svc/minio 9000:9000
+#   MINIKUBE_CERTS renseigné dans .env
+#
+# Lancement : docker compose up --build   puis  http://localhost:8090
+
+name: deployops
+
+services:
+  deployops:
+    build:
+      context: .
+    image: deployops/agent-ui:0.1.0
+    container_name: deployops-agent-ui
+
+    # Clé Groq, identifiants MinIO, MAX_ITERATIONS… (jamais dans l'image).
+    env_file: .env
+    # Ces valeurs remplacent celles de .env, qui décrivent un lancement hors conteneur.
+    environment:
+      DEPLOYOPS_RUNTIME: container
+      DEPLOYOPS_KUBECONFIG: /run/deployops/kubeconfig-agent
+      DEPLOYOPS_KUBE_SERVER: https://${MINIKUBE_IP:-192.168.49.2}:8443
+      DOCKER_HOST: tcp://${MINIKUBE_IP:-192.168.49.2}:2376
+      DOCKER_TLS_VERIFY: "1"
+      DOCKER_CERT_PATH: /run/deployops/minikube-docker
+      # Le port-forward MinIO tourne sur la machine hôte.
+      MINIO_ENDPOINT: host.docker.internal:9000
+
+    # Fichiers sensibles montés en lecture seule, un par un : on ne monte PAS
+    # ca-key.pem (clé privée de l'autorité de Minikube).
+    volumes:
+      - ./kubeconfig-agent:/run/deployops/kubeconfig-agent:ro
+      - ${MINIKUBE_CERTS:?Renseigne MINIKUBE_CERTS dans .env}/ca.pem:/run/deployops/minikube-docker/ca.pem:ro
+      - ${MINIKUBE_CERTS}/cert.pem:/run/deployops/minikube-docker/cert.pem:ro
+      - ${MINIKUBE_CERTS}/key.pem:/run/deployops/minikube-docker/key.pem:ro
+
+    # IHM accessible uniquement depuis la machine (pas depuis le réseau local).
+    ports:
+      - "127.0.0.1:${DEPLOYOPS_UI_PORT:-8090}:8501"
+
+    networks:
+      - minikube
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+    # Durcissement : non-root, système de fichiers en lecture seule,
+    # aucune capacité Linux, pas d'élévation de privilèges, ressources bornées.
+    user: "10001:10001"
+    read_only: true
+    tmpfs:
+      - /tmp:size=1g,mode=1777
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 2g
+    cpus: 2
+    pids_limit: 256
+    restart: unless-stopped
+
+networks:
+  # Réseau créé par « minikube start » (pilote docker).
+  minikube:
+    external: true

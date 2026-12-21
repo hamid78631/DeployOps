@@ -97,19 +97,32 @@ def kubectl_command(args: list[str]) -> list[str]:
     Si `DEPLOYOPS_KUBECONFIG` est défini, kubectl utilise le kubeconfig du
     ServiceAccount `deployops-agent` : le RBAC de `k8s/rbac.yaml` s'applique.
     Sinon, kubectl garde l'identité de la personne qui lance l'agent.
+
+    `DEPLOYOPS_KUBE_SERVER` remplace l'adresse de l'API écrite dans le
+    kubeconfig. Dans le conteneur (phase 6), `127.0.0.1:<port>` désigne le
+    conteneur lui-même : l'agent passe alors par le réseau Docker `minikube`
+    (`https://192.168.49.2:8443`, adresse couverte par le certificat de l'API).
     """
 
-    kubeconfig = os.getenv("DEPLOYOPS_KUBECONFIG", "").strip()
-    if not kubeconfig:
-        return ["kubectl", *args]
+    command = ["kubectl"]
 
-    path = Path(kubeconfig).expanduser().resolve()
-    if not path.is_file():
-        raise RuntimeError(
-            f"DEPLOYOPS_KUBECONFIG désigne un fichier absent : {path}. "
-            "Génère-le avec : uv run python -m deployops.tools.agent_kubeconfig"
-        )
-    return ["kubectl", "--kubeconfig", str(path), *args]
+    kubeconfig = os.getenv("DEPLOYOPS_KUBECONFIG", "").strip()
+    if kubeconfig:
+        path = Path(kubeconfig).expanduser().resolve()
+        if not path.is_file():
+            raise RuntimeError(
+                f"DEPLOYOPS_KUBECONFIG désigne un fichier absent : {path}. "
+                "Génère-le avec : uv run python -m deployops.tools.agent_kubeconfig"
+            )
+        command += ["--kubeconfig", str(path)]
+
+    server = os.getenv("DEPLOYOPS_KUBE_SERVER", "").strip()
+    if server:
+        if not server.startswith("https://"):
+            raise RuntimeError("DEPLOYOPS_KUBE_SERVER doit commencer par https://.")
+        command += ["--server", server]
+
+    return [*command, *args]
 
 
 def _run_kubectl(args: list[str], timeout: int = 60) -> CommandResult:
