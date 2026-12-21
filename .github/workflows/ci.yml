@@ -68,3 +68,42 @@ jobs:
           severity: HIGH,CRITICAL
           ignore-unfixed: true
           exit-code: "1"
+
+  image:
+    name: Image Docker de l'agent (build + Trivy)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+
+      # Vérifie la syntaxe de docker-compose.yml (valeurs factices, aucun secret).
+      - name: Valider docker-compose.yml
+        run: |
+          cp .env.example .env
+          MINIKUBE_CERTS=/tmp docker compose config --quiet
+
+      - name: Construire l'image
+        run: docker build --tag deployops/agent-ui:ci .
+
+      # Rapport complet, sans bloquer : les failles HIGH des binaires Go
+      # (docker, kubectl) dépendent de leurs éditeurs.
+      - name: Rapport Trivy de l'image (HIGH et CRITICAL)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: image
+          image-ref: deployops/agent-ui:ci
+          scanners: vuln,secret
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "0"
+
+      # Barrière : une faille CRITICAL corrigeable fait échouer la CI.
+      - name: Bloquer sur les failles critiques
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: image
+          image-ref: deployops/agent-ui:ci
+          scanners: vuln
+          severity: CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"

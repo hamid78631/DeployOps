@@ -31,3 +31,9 @@ def use_fake_minio_for_tool_audit(monkeypatch):
         "_get_minio_client",
         lambda: fake_client,
     )
+
+@pytest.fixture(autouse=True)
+def run_tools_in_host_mode_by_default(monkeypatch):
+    """Les tests ne dépendent pas des variables du conteneur (phase 6)."""
+    monkeypatch.delenv("DEPLOYOPS_RUNTIME", raising=False)
+    monkeypatch.delenv("DEPLOYOPS_KUBE_SERVER", raising=False)

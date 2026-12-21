@@ -1,3 +1,4 @@
+from types import SimpleNamespace
 from pathlib import Path
 
 import pytest
@@ -306,3 +307,18 @@ def test_build_and_load_images_requires_training_dockerfile(
             plan,
             artifacts,
         )
+
+
+def test_image_is_loaded_inspects_minikube_daemon_in_container(monkeypatch):
+    """Dans le conteneur, la présence de l'image se vérifie avec docker inspect."""
+    calls = []
+
+    def fake_run(args, **kwargs):
+        calls.append(args)
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    monkeypatch.setenv("DEPLOYOPS_RUNTIME", "container")
+    monkeypatch.setattr(image_build.subprocess, "run", fake_run)
+
+    assert image_build._image_is_loaded("deployops/api:latest") is True
+    assert calls == [["docker", "image", "inspect", "deployops/api:latest"]]

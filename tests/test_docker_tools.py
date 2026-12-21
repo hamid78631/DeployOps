@@ -217,3 +217,74 @@ def test_image_tag_rejects_unexpected_characters(tmp_path):
             project_path=project,
             image_tag="api; remove files",
         )
+
+
+# ── Mode conteneur (phase 6) ─────────────────────────────────────────────
+
+
+def test_container_mode_checks_api_without_starting_minikube(monkeypatch):
+    """Dans le conteneur, l'agent ne lance jamais `minikube start`."""
+    calls = []
+
+    def fake_run(args, timeout):
+        calls.append(args)
+        return make_result(args, stdout="ok")
+
+    monkeypatch.setenv("DEPLOYOPS_RUNTIME", "container")
+    monkeypatch.delenv("DEPLOYOPS_KUBECONFIG", raising=False)
+    monkeypatch.delenv("DEPLOYOPS_KUBE_SERVER", raising=False)
+    monkeypatch.setattr(docker_tools, "_run_command", fake_run)
+
+    report = docker_tools.check_prerequisites()
+
+    assert report.minikube_ready is True
+    assert report.minikube_started is False
+    assert calls == [
+        ["docker", "version"],
+        ["kubectl", "get", "--raw", "/readyz"],
+    ]
+    assert not any(args[0] == "minikube" for args in calls)
+
+
+def test_container_mode_reports_a_stopped_cluster(monkeypatch):
+    """Si le démon de Minikube ne répond pas, l'erreur dit quoi faire sur l'hôte."""
+
+    monkeypatch.setenv("DEPLOYOPS_RUNTIME", "container")
+    monkeypatch.setattr(
+        docker_tools,
+        "_run_command",
+        lambda args, timeout: make_result(args, returncode=1, stderr="refused"),
+    )
+
+    with pytest.raises(RuntimeError, match="minikube start"):
+        docker_tools.check_prerequisites()
+
+
+def test_container_mode_load_image_only_inspects_minikube_daemon(monkeypatch):
+    """L'image est déjà dans Minikube : pas de `minikube image load`."""
+    calls = []
+
+    def fake_run(args, timeout):
+        calls.append(args)
+        return make_result(args, stdout="sha256:abc")
+
+    monkeypatch.setenv("DEPLOYOPS_RUNTIME", "container")
+    monkeypatch.setattr(docker_tools, "_run_command", fake_run)
+
+    docker_tools.load_image(LoadImageInput(image_tag="deployops/api:latest"))
+
+    assert calls == [
+        ["docker", "image", "inspect", "--format", "{{.Id}}", "deployops/api:latest"]
+    ]
+
+
+def test_container_mode_load_image_fails_when_image_is_missing(monkeypatch):
+    monkeypatch.setenv("DEPLOYOPS_RUNTIME", "container")
+    monkeypatch.setattr(
+        docker_tools,
+        "_run_command",
+        lambda args, timeout: make_result(args, returncode=1),
+    )
+
+    with pytest.raises(RuntimeError, match="Image absente"):
+        docker_tools.load_image(LoadImageInput(image_tag="deployops/api:latest"))

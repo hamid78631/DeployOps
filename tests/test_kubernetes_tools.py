@@ -315,3 +315,32 @@ def test_dry_run_rejects_secret_like_the_rbac(tmp_path, monkeypatch):
         kubernetes_tools.kubectl_dry_run(
             ManifestInput(manifest_path=manifest)
         )
+
+
+def test_kubectl_command_overrides_api_server_for_the_container(tmp_path, monkeypatch):
+    """Dans le conteneur, l'API est jointe par le réseau Docker `minikube`."""
+
+    kubeconfig = tmp_path / "kubeconfig-agent"
+    kubeconfig.write_text("apiVersion: v1\n", encoding="utf-8")
+    monkeypatch.setenv("DEPLOYOPS_KUBECONFIG", str(kubeconfig))
+    monkeypatch.setenv("DEPLOYOPS_KUBE_SERVER", "https://192.168.49.2:8443")
+
+    command = kubernetes_tools.kubectl_command(["get", "pods"])
+
+    assert command == [
+        "kubectl",
+        "--kubeconfig",
+        str(kubeconfig.resolve()),
+        "--server",
+        "https://192.168.49.2:8443",
+        "get",
+        "pods",
+    ]
+
+
+def test_kubectl_command_refuses_a_non_tls_api_server(monkeypatch):
+    monkeypatch.delenv("DEPLOYOPS_KUBECONFIG", raising=False)
+    monkeypatch.setenv("DEPLOYOPS_KUBE_SERVER", "http://192.168.49.2:8080")
+
+    with pytest.raises(RuntimeError, match="https://"):
+        kubernetes_tools.kubectl_command(["get", "pods"])
