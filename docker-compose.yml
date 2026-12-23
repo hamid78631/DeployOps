@@ -4,18 +4,19 @@
 # et y construire des images ; un Pod ne peut pas démarrer le cluster qui le
 # contient (section 8, question 2 de docs/PHASES.md).
 #
-# Comment le conteneur atteint Minikube : il rejoint le réseau Docker
-# « minikube » et parle directement au nœud (192.168.49.2) :
-#   - API Kubernetes  : https://192.168.49.2:8443, avec le jeton du
-#     ServiceAccount deployops-agent (RBAC de k8s/rbac.yaml) ;
-#   - démon Docker    : tcp://192.168.49.2:2376 en TLS, pour construire les
-#     images directement dans Minikube (plus besoin de « minikube image load »).
+# Comment le conteneur atteint le reste :
+#   - API Kubernetes : réseau Docker « minikube », https://192.168.49.2:8443,
+#     avec le jeton du ServiceAccount deployops-agent (RBAC de k8s/rbac.yaml) ;
+#   - Docker de la machine : socket monté. Il construit les images, puis
+#     l'agent les copie dans le nœud Minikube (containerd ou docker).
+#
+# ATTENTION : le socket Docker donne quasiment les pleins droits sur le Docker
+# de la machine. Réservé à une démo locale (voir docs/PHASE6.md, section 4).
 #
 # Prérequis (sur la machine, voir docs/PHASE6.md) :
 #   minikube start
 #   uv run python -m deployops.tools.agent_kubeconfig      # crée kubeconfig-agent
 #   kubectl port-forward -n deployops-system svc/minio 9000:9000
-#   MINIKUBE_CERTS renseigné dans .env
 #
 # Lancement : docker compose up --build   puis  http://localhost:8090
 
@@ -35,19 +36,22 @@ services:
       DEPLOYOPS_RUNTIME: container
       DEPLOYOPS_KUBECONFIG: /run/deployops/kubeconfig-agent
       DEPLOYOPS_KUBE_SERVER: https://${MINIKUBE_IP:-192.168.49.2}:8443
-      DOCKER_HOST: tcp://${MINIKUBE_IP:-192.168.49.2}:2376
-      DOCKER_TLS_VERIFY: "1"
-      DOCKER_CERT_PATH: /run/deployops/minikube-docker
       # Le port-forward MinIO tourne sur la machine hôte.
       MINIO_ENDPOINT: host.docker.internal:9000
 
-    # Fichiers sensibles montés en lecture seule, un par un : on ne monte PAS
-    # ca-key.pem (clé privée de l'autorité de Minikube).
     volumes:
-      - ./kubeconfig-agent:/run/deployops/kubeconfig-agent:ro
-      - ${MINIKUBE_CERTS:?Renseigne MINIKUBE_CERTS dans .env}/ca.pem:/run/deployops/minikube-docker/ca.pem:ro
-      - ${MINIKUBE_CERTS}/cert.pem:/run/deployops/minikube-docker/cert.pem:ro
-      - ${MINIKUBE_CERTS}/key.pem:/run/deployops/minikube-docker/key.pem:ro
+      # Forme longue : échoue si le fichier manque, au lieu de créer un dossier.
+      - type: bind
+        source: ./kubeconfig-agent
+        target: /run/deployops/kubeconfig-agent
+        read_only: true
+        bind:
+          create_host_path: false
+      - /var/run/docker.sock:/var/run/docker.sock
+    # Le socket appartient à root:root dans Docker Desktop : l'utilisateur 10001
+    # y accède par le groupe 0. Sous Linux, mettre le GID du groupe docker.
+    group_add:
+      - "${DOCKER_GID:-0}"
 
     # IHM accessible uniquement depuis la machine (pas depuis le réseau local).
     ports:

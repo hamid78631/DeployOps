@@ -435,7 +435,7 @@ variantes cassées.
 ---
 
 ### Phase 6 — Mise en service de l'agent
-**Responsable :** Hamid · **Dépend de :** phases 4 et 5 · **État :** 🟡 code écrit, à valider en réel
+**Responsable :** Hamid · **Dépend de :** phases 4 et 5 · **État :** 🟡 conteneur validé en réel, déploiement churn complet à faire
 (détails et commandes : [PHASE6.md](PHASE6.md))
 
 - [x] Décision (question 2 de la section 8) : **Docker Compose sur la machine**, le conteneur
@@ -444,29 +444,15 @@ variantes cassées.
   `HEALTHCHECK`, `.dockerignore` sans secrets.
 - [x] `docker-compose.yml` durci : lecture seule, `cap_drop: ALL`, `no-new-privileges`, limites
   mémoire/CPU/PID, IHM liée à `127.0.0.1`, secrets montés en lecture seule.
-- [x] Mode conteneur de l'agent (`DEPLOYOPS_RUNTIME=container`) : images construites dans le
-  Docker de Minikube, API jointe par `DEPLOYOPS_KUBE_SERVER`, jamais de `minikube start`
-  depuis le conteneur. Tests unitaires ajoutés.
+- [x] Mode conteneur de l'agent (`DEPLOYOPS_RUNTIME=container`) : images construites par le
+  Docker de la machine puis copiées dans Minikube (containerd ou docker), API jointe par
+  `DEPLOYOPS_KUBE_SERVER`, jamais de `minikube start` depuis le conteneur. Tests unitaires ajoutés.
 - [x] CI : job « Image Docker » (build, validation Compose, Trivy de l'image).
-- [ ] `docker compose up --build` en réel, puis un déploiement complet du projet churn depuis
-  http://localhost:8090.
-- [ ] Rapport Trivy de l'image relu ; failles critiques corrigées.
+- [x] Conteneur lancé en réel : `healthy`, prérequis, RBAC, MinIO et copie d'image vérifiés.
+- [x] Trivy de l'image : aucune faille CRITICAL corrigeable ; des HIGH restent dans les
+  binaires `kubectl` et `buildx`, à corriger par leurs éditeurs.
+- [ ] Déploiement complet du projet churn depuis http://localhost:8090.
 
-**Objectif.** L'agent et son IHM doivent être conteneurisés et déployés
-(exigence : « agent conteneurisé et déployé »). **La cible exacte dépend de la question 2
-de la section 8.**
-
-**Étapes.**
-1. **Dockerfiles optimisés** de l'agent et de l'IHM selon les 7 règles du cours (S02).
-2. **`docker-compose.yml`** pour lancer agent + IHM (+ MinIO si besoin) (S04).
-3. Selon la décision de la section 8 :
-   - **soit** l'agent tourne avec Docker Compose sur la machine (il peut alors vérifier et
-     démarrer Docker et Minikube) ;
-   - **soit** il tourne dans `deployops-system` (Deployment + Service, ServiceAccount de la
-     phase 2, Secret pour la clé Groq), et la vérification des prérequis se limite au cluster.
-4. Scan **Trivy** des images, correction des vulnérabilités critiques.
-
-**C'est terminé quand…** l'IHM est accessible depuis le navigateur et pilote l'agent conteneurisé.
 
 ---
 

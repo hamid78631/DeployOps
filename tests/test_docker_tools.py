@@ -222,69 +222,112 @@ def test_image_tag_rejects_unexpected_characters(tmp_path):
 # ── Mode conteneur (phase 6) ─────────────────────────────────────────────
 
 
-def test_container_mode_checks_api_without_starting_minikube(monkeypatch):
-    """Dans le conteneur, l'agent ne lance jamais `minikube start`."""
-    calls = []
-
-    def fake_run(args, timeout):
-        calls.append(args)
-        return make_result(args, stdout="ok")
-
+@pytest.fixture
+def container_mode(monkeypatch):
     monkeypatch.setenv("DEPLOYOPS_RUNTIME", "container")
     monkeypatch.delenv("DEPLOYOPS_KUBECONFIG", raising=False)
-    monkeypatch.delenv("DEPLOYOPS_KUBE_SERVER", raising=False)
+
+
+def answer_with(monkeypatch, answers, calls=None):
+    """Simule les commandes ; `answers` associe un mot de la commande à un résultat."""
+
+    def fake_run(args, timeout):
+        if calls is not None:
+            calls.append(args)
+        for word, (code, stdout) in answers.items():
+            if word in args:
+                return make_result(args, returncode=code, stdout=stdout, stderr="refus")
+        return make_result(args, stdout="ok")
+
     monkeypatch.setattr(docker_tools, "_run_command", fake_run)
+
+
+def test_container_mode_checks_cluster_without_starting_minikube(
+    monkeypatch, container_mode
+):
+    """Dans le conteneur, l'agent ne lance jamais `minikube start`."""
+    calls = []
+    answer_with(monkeypatch, {"inspect": (0, "true\n")}, calls)
 
     report = docker_tools.check_prerequisites()
 
     assert report.minikube_ready is True
     assert report.minikube_started is False
-    assert calls == [
-        ["docker", "version"],
-        ["kubectl", "get", "--raw", "/readyz"],
-    ]
+    assert calls[-1] == ["kubectl", "get", "--raw", "/readyz"]
     assert not any(args[0] == "minikube" for args in calls)
 
 
-def test_container_mode_reports_a_stopped_cluster(monkeypatch):
-    """Si le démon de Minikube ne répond pas, l'erreur dit quoi faire sur l'hôte."""
+@pytest.mark.parametrize(
+    ("answers", "message"),
+    [
+        ({"version": (1, "")}, "Docker de la machine"),
+        ({"inspect": (0, "false\n")}, "minikube start"),
+        ({"inspect": (1, "")}, "minikube start"),
+        ({"inspect": (0, "true"), "/readyz": (1, "")}, "API Kubernetes"),
+    ],
+)
+def test_container_mode_explains_what_is_missing(
+    monkeypatch, container_mode, answers, message
+):
+    answer_with(monkeypatch, answers)
 
-    monkeypatch.setenv("DEPLOYOPS_RUNTIME", "container")
-    monkeypatch.setattr(
-        docker_tools,
-        "_run_command",
-        lambda args, timeout: make_result(args, returncode=1, stderr="refused"),
-    )
-
-    with pytest.raises(RuntimeError, match="minikube start"):
+    with pytest.raises(RuntimeError, match=message):
         docker_tools.check_prerequisites()
 
 
-def test_container_mode_load_image_only_inspects_minikube_daemon(monkeypatch):
-    """L'image est déjà dans Minikube : pas de `minikube image load`."""
-    calls = []
+@pytest.mark.parametrize(
+    ("docker_state", "importer"),
+    [
+        ("inactive", ["ctr", "--namespace", "k8s.io", "images", "import", "-"]),
+        ("active", ["docker", "load"]),
+    ],
+)
+def test_container_mode_copies_image_for_each_node_runtime(
+    monkeypatch, container_mode, docker_state, importer
+):
+    """L'import s'adapte au moteur du nœud : containerd ou docker."""
+    started = []
 
-    def fake_run(args, timeout):
-        calls.append(args)
-        return make_result(args, stdout="sha256:abc")
+    class FakeSave:
+        def __init__(self, args, **kwargs):
+            started.append(args)
+            self.stdout = SimpleNamespace(close=lambda: None)
 
-    monkeypatch.setenv("DEPLOYOPS_RUNTIME", "container")
-    monkeypatch.setattr(docker_tools, "_run_command", fake_run)
+        def wait(self, timeout=None):
+            return 0
+
+        def poll(self):
+            return 0
+
+    def fake_run(args, **kwargs):
+        started.append(args)
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    answer_with(monkeypatch, {"is-active": (0, docker_state + "\n")})
+    monkeypatch.setattr(docker_tools.subprocess, "Popen", FakeSave)
+    monkeypatch.setattr(docker_tools.subprocess, "run", fake_run)
 
     docker_tools.load_image(LoadImageInput(image_tag="deployops/api:latest"))
 
-    assert calls == [
-        ["docker", "image", "inspect", "--format", "{{.Id}}", "deployops/api:latest"]
+    assert started == [
+        ["docker", "save", "deployops/api:latest"],
+        ["docker", "exec", "--interactive", "minikube", *importer],
     ]
 
 
-def test_container_mode_load_image_fails_when_image_is_missing(monkeypatch):
-    monkeypatch.setenv("DEPLOYOPS_RUNTIME", "container")
+@pytest.mark.parametrize(
+    ("copy_code", "present", "message"),
+    [(1, True, "Échec du chargement"), (0, False, "Image absente")],
+)
+def test_container_mode_load_image_reports_failures(
+    monkeypatch, container_mode, copy_code, present, message
+):
     monkeypatch.setattr(
         docker_tools,
-        "_run_command",
-        lambda args, timeout: make_result(args, returncode=1),
+        "_copy_image_to_node",
+        lambda tag, timeout: make_result(["docker"], returncode=copy_code),
     )
+    monkeypatch.setattr(docker_tools, "image_in_node", lambda tag: present)
 
-    with pytest.raises(RuntimeError, match="Image absente"):
+    with pytest.raises(RuntimeError, match=message):
         docker_tools.load_image(LoadImageInput(image_tag="deployops/api:latest"))

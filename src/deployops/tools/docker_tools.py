@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import subprocess
+import tempfile
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
 from deployops.tools.audit_log import audited_tool
@@ -15,18 +16,85 @@ from deployops.schemas import (
 from deployops.tools.extract_project import WORKSPACE_ROOT
 from deployops.tools.kubernetes_tools import kubectl_command
 
+MINIKUBE_NODE = "minikube"  # nom du conteneur créé par `minikube start`
+
 
 def running_in_container() -> bool:
     """Indique si l'agent tourne dans son conteneur (Docker Compose, phase 6).
 
-    Dans ce mode, le CLI `docker` du conteneur parle directement au démon
-    Docker de Minikube (`DOCKER_HOST=tcp://192.168.49.2:2376`, TLS) :
-    les images sont construites là où le cluster les lit, sans
-    `minikube image load`. Le binaire `minikube` n'est pas dans l'image :
-    démarrer le cluster reste une action de la machine hôte.
+    Le binaire `minikube` n'est pas dans l'image : démarrer le cluster reste
+    une action de la machine hôte. Le CLI `docker` parle au Docker de la
+    machine (socket monté), qui construit les images et héberge le nœud.
     """
 
     return os.getenv("DEPLOYOPS_RUNTIME", "").strip().lower() == "container"
+
+
+def _node_command(args: list[str]) -> list[str]:
+    """Commande exécutée dans le nœud Minikube, qui est un conteneur Docker."""
+
+    return ["docker", "exec", MINIKUBE_NODE, *args]
+
+
+def image_in_node(image_tag: str) -> bool:
+    """Vérifie que Kubernetes voit l'image (containerd ou docker)."""
+
+    result = _run_command(
+        _node_command(["crictl", "inspecti", "-q", image_tag]), timeout=30
+    )
+    return result.returncode == 0
+
+
+def _copy_image_to_node(image_tag: str, timeout: int) -> CommandResult:
+    """Copie une image de la machine vers le nœud, sans fichier intermédiaire.
+
+    Équivaut à `docker save IMAGE | docker exec -i minikube <import>`, sans
+    shell. La commande d'import dépend du moteur de conteneurs du nœud.
+    """
+
+    docker_runtime = _run_command(
+        _node_command(["systemctl", "is-active", "docker"]), timeout=30
+    )
+    if docker_runtime.stdout.strip() == "active":
+        importer = ["docker", "load"]
+    else:
+        importer = ["ctr", "--namespace", "k8s.io", "images", "import", "-"]
+
+    # stderr va dans un fichier : un tube non lu pourrait bloquer docker save.
+    with tempfile.TemporaryFile() as save_errors:
+        save = subprocess.Popen(
+            ["docker", "save", image_tag],
+            stdout=subprocess.PIPE,
+            stderr=save_errors,
+        )
+        try:
+            result = subprocess.run(
+                ["docker", "exec", "--interactive", MINIKUBE_NODE, *importer],
+                stdin=save.stdout,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=timeout,
+                check=False,
+            )
+            save.stdout.close()
+            save_code = save.wait(timeout=30)
+        except subprocess.TimeoutExpired as exc:
+            raise RuntimeError("Délai dépassé pour la copie de l'image.") from exc
+        finally:
+            if save.poll() is None:
+                save.kill()
+                save.wait()
+        save_errors.seek(0)
+        save_stderr = save_errors.read().decode("utf-8", errors="replace")
+
+    return CommandResult(
+        command="docker",
+        returncode=save_code or result.returncode,
+        stdout=result.stdout,
+        stderr=save_stderr + result.stderr,
+    )
 
 
 def _run_command(args: list[str], timeout: int) -> CommandResult:
@@ -114,12 +182,19 @@ def check_prerequisites() -> PrerequisitesReport:
     docker_result = _run_command(["docker", "version"], timeout=30)
 
     if running_in_container():
-        # Ici `docker version` interroge le démon de Minikube : s'il répond,
-        # le nœud tourne. On vérifie ensuite l'API avec l'identité de l'agent.
         if docker_result.returncode != 0:
             raise RuntimeError(
-                "Le Docker de Minikube ne répond pas. Sur la machine hôte : "
-                "minikube start, puis relance l'agent."
+                "Le Docker de la machine ne répond pas depuis le conteneur : "
+                f"{docker_result.stderr.strip()}"
+            )
+        node = _run_command(
+            ["docker", "inspect", "--format", "{{.State.Running}}", MINIKUBE_NODE],
+            timeout=30,
+        )
+        if node.returncode != 0 or node.stdout.strip() != "true":
+            raise RuntimeError(
+                "Minikube est arrêté. Sur la machine hôte : minikube start, "
+                "puis relance l'agent."
             )
         api_result = _run_command(
             kubectl_command(["get", "--raw", "/readyz"]),
@@ -204,16 +279,11 @@ def load_image(request: LoadImageInput) -> CommandResult:
         request = LoadImageInput.model_validate(request)
 
     if running_in_container():
-        # L'image a été construite dans le démon de Minikube : on vérifie
-        # seulement qu'elle y est, au lieu de la copier.
-        result = _run_command(
-            ["docker", "image", "inspect", "--format", "{{.Id}}", request.image_tag],
-            timeout=60,
-        )
+        result = _copy_image_to_node(request.image_tag, timeout=600)
         if result.returncode != 0:
-            raise RuntimeError(
-                f"Image absente du Docker de Minikube : {request.image_tag}"
-            )
+            raise RuntimeError(f"Échec du chargement de l'image : {result.stderr}")
+        if not image_in_node(request.image_tag):
+            raise RuntimeError(f"Image absente de Minikube : {request.image_tag}")
         return result
 
     result = _run_command(

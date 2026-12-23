@@ -80,7 +80,7 @@ jobs:
       - name: Valider docker-compose.yml
         run: |
           cp .env.example .env
-          MINIKUBE_CERTS=/tmp docker compose config --quiet
+          docker compose config --quiet
 
       - name: Construire l'image
         run: docker build --tag deployops/agent-ui:ci .
