@@ -6,7 +6,12 @@ from pathlib import Path
 
 from deployops.agent.schemas import DeploymentPlan, GeneratedArtifacts
 from deployops.schemas import DockerBuildInput, LoadImageInput
-from deployops.tools.docker_tools import docker_build, load_image, running_in_container
+from deployops.tools.docker_tools import (
+    docker_build,
+    image_in_node,
+    load_image,
+    running_in_container,
+)
 
 
 def _resolve_dockerfile(
@@ -67,15 +72,9 @@ def _image_is_loaded(image_tag: str) -> bool:
 
     if running_in_container():
         try:
-            inspect = subprocess.run(
-                ["docker", "image", "inspect", image_tag],
-                capture_output=True,
-                timeout=30,
-                check=False,
-            )
-        except (OSError, subprocess.TimeoutExpired):
+            return image_in_node(image_tag)
+        except RuntimeError:
             return False
-        return inspect.returncode == 0
 
     try:
         result = subprocess.run(

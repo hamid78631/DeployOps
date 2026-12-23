@@ -14,7 +14,7 @@
 #
 # Construction (depuis la racine du dépôt) : docker compose build
 
-ARG PYTHON_IMAGE=python:3.12.12-slim-bookworm
+ARG PYTHON_IMAGE=python:3.12.16-slim-bookworm
 
 # ── Étape 1 : environnement Python figé par uv.lock ─────────────────────
 FROM ${PYTHON_IMAGE} AS builder
@@ -43,7 +43,7 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 FROM ${PYTHON_IMAGE} AS kubectl
 
 # Version alignée sur le cluster Minikube (v1.37) : écart de version supporté ±1.
-ARG KUBECTL_VERSION=v1.37.0
+ARG KUBECTL_VERSION=v1.37.4
 ARG TARGETARCH=amd64
 
 RUN python - <<'PY'
@@ -79,10 +79,10 @@ ENV PATH=/opt/venv/bin:$PATH \
 RUN groupadd --gid 10001 deployops \
  && useradd --uid 10001 --gid 10001 --no-create-home --shell /usr/sbin/nologin deployops
 
-# Clients seulement : le CLI docker (et buildx) parle au démon de Minikube,
-# kubectl à l'API du cluster. Aucun démon ne tourne dans ce conteneur.
-COPY --from=docker:28.5.1-cli /usr/local/bin/docker /usr/local/bin/docker
-COPY --from=docker:28.5.1-cli /usr/local/libexec/docker/cli-plugins/docker-buildx \
+# Clients seulement : le CLI docker (et buildx) parle au Docker de la machine
+# par le socket monté, kubectl à l'API du cluster. Aucun démon ne tourne dans ce conteneur.
+COPY --from=docker:29.10.2-cli /usr/local/bin/docker /usr/local/bin/docker
+COPY --from=docker:29.10.2-cli /usr/local/libexec/docker/cli-plugins/docker-buildx \
      /usr/local/libexec/docker/cli-plugins/docker-buildx
 COPY --from=kubectl /kubectl /usr/local/bin/kubectl
 COPY --from=builder /opt/venv /opt/venv
